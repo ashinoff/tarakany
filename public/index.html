@@ -11,6 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Unbounded:wght@600;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="shell.css">
+  <link rel="stylesheet" href="tests.css">
 </head>
 <body>
   <header class="topbar">
@@ -48,7 +49,8 @@
     <button type="button" class="me" id="me" aria-haspopup="menu" aria-expanded="false"><span class="me__avatar" id="meAvatar"></span><span class="me__name" id="meName">…</span><span class="me__caret" aria-hidden="true">▾</span></button>
     <div class="usermenu" id="userMenu" role="menu" hidden>
       <div class="usermenu__who" id="menuWho"></div>
-      <a class="usermenu__item" href="#/races/mine" role="menuitem">Мои результаты</a>
+      <a class="usermenu__item" href="#/tests/dash" role="menuitem">Мой уровень знаний</a>
+      <a class="usermenu__item" href="#/races/mine" role="menuitem">Мои заезды</a>
       <a class="usermenu__item usermenu__item--admin" id="menuAdmin" href="#/admin/users" role="menuitem" hidden>Админка</a>
     </div>
   </header>
@@ -61,5 +63,6 @@
   </div>
 
   <script src="shell.js"></script>
+  <script src="tests.js"></script>
 </body>
 </html>

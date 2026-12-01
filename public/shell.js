@@ -93,12 +93,13 @@
       ],
     },
     {
-      id: 'tests', num: '02', title: 'Тестирование', subtitle: 'Проверь знания и получи монетки.', icon: ICONS.test, art: ART.tests, soon: true,
+      id: 'tests', num: '02', title: 'Тестирование', subtitle: 'Проверь знания по направлениям работы.', icon: ICONS.test, art: ART.tests,
       tint: '#3346c4', accent: '#8293ff', strong: '#1b2683',
-      about: 'Тесты по работе: прошёл успешно — на счёт падают монетки.',
+      about: 'Тесты по работе: назначенные по должности и любые другие. Уровень знаний — по направлениям.',
       menu: [
-        { id: 'list', title: 'Тесты', about: 'Доступные тесты и что за них дают.' },
-        { id: 'mine', title: 'Мои результаты', about: 'Пройденные тесты и баллы.' },
+        { id: 'dash', title: 'Мой уровень', about: 'Уровень знаний по направлениям, прогресс и назначенные тесты.' },
+        { id: 'list', title: 'Тесты', about: 'Назначенные по должности и все остальные — проходить можно любые.' },
+        { id: 'mine', title: 'История', about: 'Все попытки: баллы, время и разбор ответов.' },
       ],
     },
     {
@@ -112,11 +113,14 @@
     },
     {
       // Админка — как в ЭнергоСфере: на главной её нет, открывается из меню под именем, только админам
-      id: 'admin', num: '★', title: 'Админка', subtitle: 'Люди, монетки\nи порядок', icon: ICONS.key, art: ART.admin, admin: true,
+      id: 'admin', num: '★', title: 'Админка', subtitle: 'Люди, тесты\nи порядок', icon: ICONS.key, art: ART.admin, admin: true,
       tint: '#17181d', accent: '#f2b632', strong: '#0b0c10',
-      about: 'Пользователи «Развития», начисление монеток, назначение админов, чистка рекордов.',
+      about: 'Пользователи и должности, тесты и результаты, монетки, чистка рекордов.',
       menu: [
-        { id: 'users', title: 'Пользователи', about: 'Кто заходил, сколько монеток, кто админ.' },
+        { id: 'users', title: 'Пользователи', about: 'Кто заходил, какая должность, монетки, кто админ. Новичку — назначь должность.' },
+        { id: 'tests', title: 'Тесты', about: 'Загрузка из Excel или Word, редактор вопросов, назначение должностям.' },
+        { id: 'results', title: 'Результаты', about: 'Кто какие тесты прошёл, баллы и время. Чистка истории.' },
+        { id: 'positions', title: 'Должности', about: 'По должностям назначаются тесты. Должность сотруднику — в «Пользователях».' },
         { id: 'coins', title: 'Журнал монеток', about: 'Каждое начисление и списание — кто, кому и за что.' },
         { id: 'races', title: 'Заезды', about: 'Все результаты по скорости: подозрительный — удалить.' },
       ],
@@ -163,7 +167,7 @@
       $('meName').textContent = me.fullName || me.nick;
       $('meAvatar').textContent = (me.nick || '?').slice(0, 1);
       $('coinsValue').textContent = me.coins;
-      $('menuWho').innerHTML = `<b>${esc(me.fullName || me.nick)}</b><span>${esc(me.email || '')}</span>`;
+      $('menuWho').innerHTML = `<b>${esc(me.fullName || me.nick)}</b><span>${esc(me.position ? me.position.name : 'Должность не назначена')}</span><span>${esc(me.email || '')}</span>`;
       $('menuAdmin').hidden = !me.isAdmin;
       buildPanels();
       route();
@@ -293,8 +297,8 @@
         <a class="btn btn--primary" href="#/races/race">К тараканьим бегам</a></section>`;
       return;
     }
-    const pages = { 'races/mine': myRaces, 'races/records': records, 'admin/users': adminUsers, 'admin/coins': adminCoins, 'admin/races': adminRaces };
-    (pages[`${m.id}/${p.id}`] || (() => {}))(box);
+    const pages = { 'races/mine': myRaces, 'races/records': records, 'admin/users': adminUsers, 'admin/coins': adminCoins, 'admin/races': adminRaces, ...(window.RazvitiePages || {}) };
+    (pages[`${m.id}/${p.id}`] || (() => {}))(box, location.hash.split('/').slice(3).map(decodeURIComponent));
   }
 
   function showFrame(m, p) {
@@ -353,23 +357,27 @@
 
   // ---------- Админка ----------
   async function adminUsers(box) {
-    let list;
-    try { list = await api('/api/admin/users'); } catch (e) { return fail(box, e); }
+    let list, positions = [];
+    try { [list, positions] = await Promise.all([api('/api/admin/users'), api('/api/admin/positions').catch(() => [])]); } catch (e) { return fail(box, e); }
     let query = '';
+    let onlyNew = false;   // «стучатся»: зашли, а должности ещё нет
     let open = null;   // id пользователя с открытой формой монеток
     const draw = () => {
       const q = query.trim().toLowerCase();
-      const rows = list.filter((u) => !q || `${u.fullName} ${u.nick} ${u.email || ''}`.toLowerCase().includes(q));
-      box.innerHTML = `<div class="toolbar"><input class="input" id="uq" placeholder="Поиск по ФИО или почте" value="${esc(query)}"><span class="muted">Всего: ${list.length}</span></div>
+      const waiting = list.filter((u) => !u.positionId).length;
+      const rows = list.filter((u) => (!q || `${u.fullName} ${u.nick} ${u.email || ''}`.toLowerCase().includes(q)) && (!onlyNew || !u.positionId));
+      box.innerHTML = `<div class="toolbar"><input class="input" id="uq" placeholder="Поиск по ФИО или почте" value="${esc(query)}"><span class="muted">Всего: ${list.length}</span>
+          ${waiting ? `<button type="button" class="btn ${onlyNew ? 'btn--primary' : 'btn--ghost'} small-btn" id="onlyNew">Без должности: ${waiting}</button>` : ''}</div>
         <section class="card card--flush"><div class="table-wrap"><table class="table">
-          <thead><tr><th>Пользователь</th><th>Заездов</th><th>Лучшая</th><th>Монетки</th><th>Был</th><th>Админ</th></tr></thead><tbody>
+          <thead><tr><th>Пользователь</th><th>Должность</th><th>Заездов</th><th>Лучшая</th><th>Монетки</th><th>Был</th><th>Админ</th></tr></thead><tbody>
           ${rows.map((u) => `<tr>
               <td><b>${esc(u.fullName || u.nick)}</b><div class="muted small">${esc(u.email || '—')}</div></td>
+              <td><select class="input input--sm${u.positionId ? '' : ' is-empty'}" data-pos="${u.id}"><option value="">— назначить —</option>${positions.map((p) => `<option value="${p.id}"${p.id === u.positionId ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td>
               <td>${u.races}</td><td>${u.best || '—'}</td>
               <td><button type="button" class="chip-btn" data-coins="${u.id}" title="Начислить или списать"><span class="coin-dot"></span>${u.coins}</button></td>
               <td class="small">${u.lastSeenAt ? fmtDate(u.lastSeenAt) : '—'}</td>
               <td><button type="button" class="toggle${u.isAdmin ? ' is-on' : ''}" data-admin="${u.id}" aria-pressed="${u.isAdmin}" title="${u.isAdmin ? 'Снять админа' : 'Сделать админом'}"><i></i></button></td></tr>
-            ${open === u.id ? `<tr class="row-form"><td colspan="6"><form class="coins-form" data-form="${u.id}">
+            ${open === u.id ? `<tr class="row-form"><td colspan="7"><form class="coins-form" data-form="${u.id}">
               <input class="input" name="delta" inputmode="numeric" placeholder="+50 или −10" required>
               <input class="input" name="reason" placeholder="За что (видно в журнале)" required maxlength="200">
               <button class="btn btn--primary" type="submit">Провести</button><button class="btn btn--ghost" type="button" data-cancel>Отмена</button>
@@ -377,6 +385,14 @@
           </tbody></table></div></section>`;
       const input = $('uq');
       input.addEventListener('input', () => { query = input.value; const pos = input.selectionStart; draw(); const n = $('uq'); n.focus(); n.setSelectionRange(pos, pos); });
+      const nb = $('onlyNew');
+      if (nb) nb.addEventListener('click', () => { onlyNew = !onlyNew; draw(); });
+      box.querySelectorAll('[data-pos]').forEach((sel) => sel.addEventListener('change', async () => {
+        const u = list.find((x) => x.id === +sel.dataset.pos);
+        const positionId = sel.value ? +sel.value : null;
+        try { await api(`/api/admin/users/${u.id}`, { body: { positionId } }); u.positionId = positionId; sel.classList.toggle('is-empty', !positionId); sel.classList.add('is-saved'); setTimeout(() => sel.classList.remove('is-saved'), 1200); }
+        catch (e) { sel.value = u.positionId || ''; alertInline(sel, e.message); }
+      }));
       box.querySelectorAll('[data-coins]').forEach((b) => b.addEventListener('click', () => { open = open === +b.dataset.coins ? null : +b.dataset.coins; draw(); }));
       box.querySelectorAll('[data-cancel]').forEach((b) => b.addEventListener('click', () => { open = null; draw(); }));
       box.querySelectorAll('[data-admin]').forEach((b) => b.addEventListener('click', async () => {
@@ -425,6 +441,18 @@
     };
     draw();
   }
+
+  // Помощники для страниц разделов из других файлов (tests.js)
+  async function download(path) {
+    const r = await fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(b.error || `Ошибка сервера (${r.status})`); }
+    const name = decodeURIComponent((/filename\*=UTF-8''([^;]+)/.exec(r.headers.get('content-disposition') || '') || [])[1] || 'файл.xlsx');
+    const url = URL.createObjectURL(await r.blob());
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  window.Razvitie = { api, download, esc, fmtDate, fmtTime, stat, fail, cup, ICONS, me: () => me, alertInline };
 
   function blocked(message) {
     state = { mid: null, pid: null, focus: false };

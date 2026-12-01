@@ -8,6 +8,8 @@ const { Server } = require('socket.io');
 const TEXTS = require('./texts');
 const { identify, AuthError, AUTH_DISABLED } = require('./lib/auth');
 const { createStore } = require('./lib/store');
+const { testsStore } = require('./lib/tests-store');
+const { parseTestFile, buildWorkbook, templateBuffer } = require('./lib/test-files');
 const { pickNextText } = require('./text-picker');
 const { VALID_TOKEN, cancelDisconnect, markDisconnected, resumePlayer } = require('./room-session');
 
@@ -39,6 +41,8 @@ const BOT_NAMES = ['Шустрик', 'Тапкобой', 'Усатый', 'Пру
 
 // ---------- Пользователи и результаты (Postgres при DATABASE_URL, иначе файл) ----------
 const store = createStore({ databaseUrl: process.env.DATABASE_URL, dataDir: DATA_DIR });
+// Тестированию нужна база (история результатов, должности); без неё раздел отвечает «нет базы»
+const tests = store.pool ? testsStore(store.pool) : null;
 let recordsCache = [];
 const refreshRecords = async () => { recordsCache = await store.records(10); return recordsCache; };
 const topRecords = () => recordsCache;
@@ -62,7 +66,7 @@ const authed = (fn, { admin = false } = {}) => async (req, res) => {
     res.status(500).json({ error: 'Ошибка сервера. Попробуй ещё раз.' });
   }
 };
-app.get('/api/me', authed(async (user) => ({ ...user, storage: store.kind, devAuth: AUTH_DISABLED })));
+app.get('/api/me', authed(async (user) => ({ ...user, position: tests ? await tests.positionOf(user.id) : null, storage: store.kind, devAuth: AUTH_DISABLED })));
 app.get('/api/races/mine', authed((user) => store.myResults(user.id)));
 
 // ---------- Админка ----------
@@ -78,7 +82,8 @@ app.post('/api/admin/users/:id', express.json({ limit: '20kb' }), authed(async (
   if (coinsDelta && !reason) throw bad('Укажи, за что начисляешь или списываешь монетки.');
   if (b.isAdmin !== undefined && typeof b.isAdmin !== 'boolean') throw bad('Неверный признак администратора.');
   if (b.isAdmin === false && id === user.id) throw bad('Снять права администратора с себя нельзя.');
-  await store.adminUpdateUser(id, { coinsDelta, reason, isAdmin: b.isAdmin }, user.id);
+  if (b.positionId !== undefined) await needTests().setUserPosition(id, b.positionId === null ? null : intId(b.positionId));
+  if (coinsDelta || b.isAdmin !== undefined) await store.adminUpdateUser(id, { coinsDelta, reason, isAdmin: b.isAdmin }, user.id);
   return { ok: true };
 }, { admin: true }));
 app.get('/api/admin/coins', authed(() => store.adminCoinLog(), { admin: true }));
@@ -88,6 +93,94 @@ app.delete('/api/admin/races/:id', authed(async (_user, req) => {
   io.emit('records', await refreshRecords());
   return { ok: true };
 }, { admin: true }));
+
+// ---------- Тестирование ----------
+const needTests = () => { if (!tests) throw Object.assign(new Error('Тестирование работает только с базой данных.'), { status: 503 }); return tests; };
+const json = express.json({ limit: '200kb' });
+app.get('/api/tests', authed((user) => needTests().list(user.id)));
+app.get('/api/tests/dashboard', authed((user) => needTests().dashboard(user.id)));
+app.get('/api/tests/mine', authed((user) => needTests().mine(user.id)));
+app.post('/api/tests/:id/start', authed((user, req) => needTests().start(user.id, intId(req.params.id))));
+app.post('/api/attempts/:id/answers', json, authed((user, req) => needTests().saveAnswers(user.id, intId(req.params.id), (req.body || {}).answers)));
+app.post('/api/attempts/:id/finish', json, authed((user, req) => needTests().finish(user.id, intId(req.params.id), (req.body || {}).answers)));
+app.get('/api/attempts/:id', authed((user, req) => needTests().attempt(intId(req.params.id), user.id, user.isAdmin)));
+
+// Поля теста из формы админки
+function testMeta(b) {
+  const title = String(b.title || '').trim().slice(0, 200);
+  if (!title) throw bad('Укажи название теста.');
+  const opt = (v, min, max, label) => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < min || n > max) throw bad(`${label}: целое число от ${min} до ${max}.`);
+    return n;
+  };
+  const positionIds = b.positionIds === undefined ? undefined : (Array.isArray(b.positionIds) ? b.positionIds : []).map(intId);
+  return {
+    title, description: String(b.description || '').trim().slice(0, 2000),
+    timeLimitMin: opt(b.timeLimitMin, 1, 600, 'Время на тест, мин'), passPercent: opt(b.passPercent, 1, 100, 'Проходной балл') ?? 70,
+    questionCount: opt(b.questionCount, 1, 500, 'Вопросов в попытке'), showAnswers: b.showAnswers !== false, published: b.published === true, positionIds,
+  };
+}
+app.get('/api/admin/positions', authed(() => needTests().positions(), { admin: true }));
+app.post('/api/admin/positions', json, authed(async (_u, req) => {
+  const name = String((req.body || {}).name || '').trim().slice(0, 80);
+  if (!name) throw bad('Укажи название должности.');
+  await needTests().savePosition(req.body.id ? intId(req.body.id) : null, name);
+  return { ok: true };
+}, { admin: true }));
+app.delete('/api/admin/positions/:id', authed(async (_u, req) => { await needTests().deletePosition(intId(req.params.id)); return { ok: true }; }, { admin: true }));
+app.get('/api/admin/tests', authed(() => needTests().adminTests(), { admin: true }));
+app.get('/api/admin/tests/:id', authed((_u, req) => needTests().adminTest(intId(req.params.id)), { admin: true }));
+app.post('/api/admin/tests', express.json({ limit: '3mb' }), authed((user, req) => needTests().saveTest(null, testMeta(req.body || {}), (req.body || {}).questions || [], user.id), { admin: true }));
+app.put('/api/admin/tests/:id', express.json({ limit: '3mb' }), authed((user, req) => needTests().saveTest(intId(req.params.id), testMeta(req.body || {}), (req.body || {}).questions, user.id), { admin: true }));
+app.delete('/api/admin/tests/:id', authed(async (_u, req) => { await needTests().deleteTest(intId(req.params.id)); return { ok: true }; }, { admin: true }));
+// Загрузка теста файлом (base64): новый черновик или замена вопросов существующего теста
+app.post('/api/admin/tests/import', express.json({ limit: '20mb' }), authed(async (user, req) => {
+  const b = req.body || {};
+  const buffer = Buffer.from(String(b.data || ''), 'base64');
+  if (!buffer.length) throw bad('Файл пустой.');
+  const parsed = await parseTestFile(String(b.fileName || ''), buffer);
+  const t = needTests();
+  if (b.testId) {
+    const id = intId(b.testId);
+    const cur = await t.adminTest(id);
+    await t.saveTest(id, { ...cur, published: false }, parsed.questions, user.id);
+    return { id, count: parsed.questions.length, warnings: parsed.warnings, replaced: true };
+  }
+  const name = String(b.fileName || '').replace(/\.(xlsx|docx)$/i, '');
+  const meta = testMeta({ ...parsed, title: parsed.title || name || 'Новый тест', published: false });
+  const { id } = await t.saveTest(null, meta, parsed.questions, user.id);
+  return { id, count: parsed.questions.length, warnings: parsed.warnings };
+}, { admin: true }));
+app.get('/api/admin/results', authed((_u, req) => needTests().results({ testId: req.query.test ? intId(req.query.test) : null, userId: req.query.user ? intId(req.query.user) : null }), { admin: true }));
+app.delete('/api/admin/results/:id', authed(async (_u, req) => { await needTests().deleteAttempt(intId(req.params.id)); return { ok: true }; }, { admin: true }));
+app.post('/api/admin/results/clear', json, authed((_u, req) => {
+  const b = req.body || {};
+  if (!b.testId && !b.userId && b.all !== true) throw bad('Укажи, что чистить: тест, сотрудника или всю историю.');
+  return needTests().clearAttempts({ testId: b.testId ? intId(b.testId) : null, userId: b.userId ? intId(b.userId) : null });
+}, { admin: true }));
+
+// Excel: шаблон и выгрузка теста (файл, а не JSON — свой обработчик)
+const sendXlsx = (fn) => async (req, res) => {
+  try {
+    const user = await store.user(await identify(req.get('authorization')));
+    if (!user.isAdmin) return res.status(403).json({ error: 'Это раздел администратора «Развития».' });
+    const { name, buffer } = await fn(req);
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, 'Cache-Control': 'no-store' });
+    res.send(Buffer.from(buffer));
+  } catch (e) {
+    if (e instanceof AuthError) return res.status(401).json({ error: e.message });
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка сервера. Попробуй ещё раз.' });
+  }
+};
+app.get('/api/admin/tests-template', sendXlsx(async () => ({ name: 'Шаблон теста.xlsx', buffer: await templateBuffer() })));
+app.get('/api/admin/tests/:id/export', sendXlsx(async (req) => {
+  const t = await needTests().adminTest(intId(req.params.id));
+  return { name: `${t.title.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80)}.xlsx`, buffer: await buildWorkbook(t) };
+}));
 
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -634,7 +727,7 @@ setInterval(() => {
   }
 }, TICK_MS);
 
-store.init().then(refreshRecords).then(() => {
+store.init().then(() => tests && tests.init()).then(refreshRecords).then(() => {
   server.listen(PORT, () => console.log(`Развитие запущено на порту ${PORT} (хранилище: ${store.kind}${AUTH_DISABLED ? ', вход без платформы' : ''})`));
 }).catch((e) => {
   console.error('Не удалось подключиться к базе:', e.message);
