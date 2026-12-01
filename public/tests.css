@@ -210,3 +210,8 @@ textarea.input { height: auto; padding: 10px 14px; line-height: 1.45; resize: ve
 .inline-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .inline-form .input { flex: 1; min-width: 220px; }
 .content .stats + .tblock { margin-top: 0; }
+
+/* Админу в «Тестировании» */
+.tblock--admin { background: #fff4d6; } .tblock--admin > .block__title { background: #17181d; }
+.toolbar--flat { margin-bottom: 0; }
+.side__item--admin::after { content: 'админ'; margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,.22); font-size: 11px; font-weight: 700; vertical-align: 1px; }

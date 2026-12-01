@@ -100,6 +100,9 @@
         { id: 'dash', title: 'Мой уровень', about: 'Уровень знаний по направлениям, прогресс и назначенные тесты.' },
         { id: 'list', title: 'Тесты', about: 'Назначенные по должности и все остальные — проходить можно любые.' },
         { id: 'mine', title: 'История', about: 'Все попытки: баллы, время и разбор ответов.' },
+        // только админам: создание и загрузка тестов, редактор, результаты сотрудников
+        { id: 'manage', title: 'Управление тестами', admin: true, about: 'Создать тест вручную, загрузить из Excel или Word, скачать шаблон, править вопросы и ответы, назначить должностям.' },
+        { id: 'results', title: 'Результаты сотрудников', admin: true, about: 'Кто какие тесты прошёл, баллы и время. Разбор попыток, чистка истории.' },
       ],
     },
     {
@@ -127,6 +130,7 @@
     },
   ];
   const visible = () => MODULES.filter((m) => !m.admin || (me && me.isAdmin));
+  const menuOf = (m) => m.menu.filter((i) => !i.admin || (me && me.isAdmin));   // пункты admin: true — только админам
   const shelf = () => MODULES.filter((m) => !m.admin);   // книжки на главной и корешки
 
   // ---------- Вход ----------
@@ -205,7 +209,7 @@
          <nav class="panel__side" aria-label="${esc(m.title)}">
            <a class="side__back" href="#/">← Все разделы</a>
            <div class="side__hero"><span class="panel__num">${m.num}</span><h2>${esc(m.title)}</h2></div>
-           <ul class="side__menu">${m.menu.map((i) => `<li><a class="side__item" data-page="${i.id}" href="#/${m.id}/${i.id}">${esc(i.title)}</a></li>`).join('')}</ul>
+           <ul class="side__menu">${menuOf(m).map((i) => `<li><a class="side__item${i.admin ? ' side__item--admin' : ''}" data-page="${i.id}" href="#/${m.id}/${i.id}">${esc(i.title)}</a></li>`).join('')}</ul>
          </nav>`;
       stage.insertBefore(p, content);
     });
@@ -283,7 +287,7 @@
     const m = visible().find((x) => x.id === state.mid);
     hideFrames();
     if (!m) { page.innerHTML = ''; return; }
-    const p = m.menu.find((i) => i.id === state.pid) || m.menu[0];
+    const p = menuOf(m).find((i) => i.id === state.pid) || m.menu[0];
     content.style.setProperty('--accent', m.accent);
     content.style.setProperty('--accent-strong', m.strong);
     content.style.setProperty('--tint', m.tint);
@@ -494,7 +498,7 @@
     const was = state.mid;
     const wasPage = state.pid;
     state.mid = m ? m.id : null;
-    state.pid = m ? (m.menu.find((i) => i.id === pid) || m.menu[0]).id : null;
+    state.pid = m ? (menuOf(m).find((i) => i.id === pid) || m.menu[0]).id : null;
     if (!m || was !== state.mid) state.focus = false;   // новый раздел — снова с книжками
     $('hello').innerHTML = !m ? `Привет, <b>${esc(String(me.fullName || '').split(/\s+/)[1] || me.nick)}</b>!` : '';
     layout();

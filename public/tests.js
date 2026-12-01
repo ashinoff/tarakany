@@ -20,6 +20,8 @@
     { min: 60, name: 'Уверенный', color: '#3346c4' }, { min: 40, name: 'Базовый', color: '#e2711d' }, { min: 0, name: 'Начальный', color: '#d23f3a' },
   ];
   const levelOf = (p) => LEVELS.find((l) => p >= l.min);
+  const MANAGE = () => (location.hash.startsWith('#/tests/') ? '#/tests/manage' : '#/admin/tests');
+  const RESULTS = () => (location.hash.startsWith('#/tests/') ? '#/tests/results' : '#/admin/results');
 
   // ---------- Графики (SVG, без библиотек) ----------
   function ring(percent, { size = 168, stroke = 16, color, label = '' } = {}) {
@@ -125,10 +127,23 @@
         <div class="tcard__foot"><span class="muted small">${t.attempts ? `${plural(t.attempts, 'попытка', 'попытки', 'попыток')}${t.lastAt ? ` · ${fmtDate(t.lastAt)}` : ''}` : 'ещё не проходил'}</span>
           <a class="btn btn--primary" href="#/tests/list/run/${t.id}">${t.openAttempt ? 'Продолжить' : t.attempts ? 'Пройти ещё раз' : 'Начать'}</a></div></article>`;
     const mine = d.tests.filter((t) => t.assigned), other = d.tests.filter((t) => !t.assigned);
-    box.innerHTML = (!d.tests.length ? '<section class="block tblock tblock--2"><h2 class="block__title">Тестов пока нет</h2><p>Администратор ещё не опубликовал ни одного теста.</p></section>' : '')
+    const me = R.me();
+    box.innerHTML = (me && me.isAdmin ? `<section class="block tblock tblock--admin"><h2 class="block__title">Для администратора</h2>
+        <p>Создай тест вручную или загрузи готовый: Excel по шаблону или Word (вопросы «1. …», варианты, «Правильный ответ: …»). После загрузки тест открывается в редакторе — там правятся вопросы и ответы, назначаются должности и включается публикация.</p>
+        <div class="toolbar toolbar--flat"><a class="btn btn--primary" href="#/tests/manage/edit/new">Создать тест</a><button type="button" class="btn btn--ghost" id="aImport">Загрузить тест</button>
+          <button type="button" class="btn btn--ghost" id="aTemplate">Скачать шаблон Excel</button><a class="btn btn--ghost" href="#/tests/manage">Все тесты и черновики</a><span class="error" id="aErr"></span></div></section>` : '') + (!d.tests.length ? '<section class="block tblock tblock--2"><h2 class="block__title">Тестов пока нет</h2><p>Администратор ещё не опубликовал ни одного теста.</p></section>' : '')
       + (!d.position && d.tests.length ? '<p class="note">Должность пока не назначена — назначенные тесты появятся, когда администратор её укажет. Проходить можно любые тесты.</p>' : '')
       + (mine.length ? `<h2 class="sect">Назначены вам${d.position ? ` — ${esc(d.position.name)}` : ''}</h2><div class="tcards">${mine.map(card).join('')}</div>` : '')
       + (other.length ? `<h2 class="sect">${mine.length ? 'Другие тесты' : 'Все тесты'}</h2><div class="tcards">${other.map(card).join('')}</div>` : '');
+    if (me && me.isAdmin) {
+      const err = (e) => { $('aErr').textContent = e.message; };
+      $('aTemplate').addEventListener('click', () => R.download('/api/admin/tests-template').catch(err));
+      $('aImport').addEventListener('click', async () => {
+        const b = $('aImport'); b.disabled = true; b.textContent = 'Загружаем…';
+        try { const r = await importFile(); if (r) { importNote = r; location.hash = `#/tests/manage/edit/${r.id}`; return; } } catch (e) { err(e); }
+        b.disabled = false; b.textContent = 'Загрузить тест';
+      });
+    }
   }
 
   // ---------- Прохождение ----------
@@ -284,22 +299,22 @@
     let list;
     try { list = await api('/api/admin/tests'); } catch (e) { return fail(box, e); }
     box.innerHTML = `<div class="toolbar">
-        <a class="btn btn--primary" href="#/admin/tests/edit/new">Новый тест</a>
+        <a class="btn btn--primary" href="${MANAGE()}/edit/new">Новый тест</a>
         <button type="button" class="btn btn--ghost" id="tImport">Загрузить тест (Excel или Word)</button>
         <button type="button" class="btn btn--ghost" id="tTemplate">Скачать шаблон Excel</button>
         <span class="error" id="tErr"></span></div>
       <section class="card card--flush">${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Тест</th><th>Вопросов</th><th>Должности</th><th>Попыток</th><th>Средний</th><th>Опубликован</th><th></th></tr></thead><tbody>
-        ${list.map((t) => `<tr><td><a class="tlink" href="#/admin/tests/edit/${t.id}"><b>${esc(t.title)}</b></a><div class="muted small">${t.timeLimitMin ? `${t.timeLimitMin} мин` : 'без времени'} · проходной ${t.passPercent}%${t.questionCount ? ` · по ${t.questionCount} в попытке` : ''}</div></td>
+        ${list.map((t) => `<tr><td><a class="tlink" href="${MANAGE()}/edit/${t.id}"><b>${esc(t.title)}</b></a><div class="muted small">${t.timeLimitMin ? `${t.timeLimitMin} мин` : 'без времени'} · проходной ${t.passPercent}%${t.questionCount ? ` · по ${t.questionCount} в попытке` : ''}</div></td>
           <td>${t.questions}</td><td>${t.positions.length ? t.positions.map((p) => `<span class="tag tag--pos">${esc(p)}</span>`).join(' ') : '<span class="muted small">всем по желанию</span>'}</td>
           <td>${t.attempts}</td><td>${t.avgPercent == null ? '—' : `${t.avgPercent}%`}</td>
           <td><button type="button" class="toggle${t.published ? ' is-on' : ''}" data-pub="${t.id}" aria-pressed="${t.published}" title="${t.published ? 'Снять с публикации' : 'Опубликовать'}"><i></i></button></td>
-          <td class="nowrap"><a class="btn btn--ghost small-btn" href="#/admin/tests/edit/${t.id}">Изменить</a> <button type="button" class="btn btn--ghost small-btn" data-xls="${t.id}">Excel</button></td></tr>`).join('')}
-        </tbody></table></div>` : '<p class="empty">Тестов пока нет. Скачай шаблон, заполни и загрузи — или загрузи готовый тест в Word.</p>'}</section>`;
+          <td class="nowrap"><a class="btn btn--ghost small-btn" href="${MANAGE()}/edit/${t.id}">Изменить</a> <button type="button" class="btn btn--ghost small-btn" data-xls="${t.id}">Excel</button></td></tr>`).join('')}
+        </tbody></table></div>` : '<p class="empty">Тестов пока нет. «Новый тест» — собрать вручную; «Загрузить тест» — из Excel по шаблону или из Word.</p>'}</section>`;
     const err = (e) => { $('tErr').textContent = e.message; };
     $('tTemplate').addEventListener('click', () => R.download('/api/admin/tests-template').catch(err));
     $('tImport').addEventListener('click', async () => {
       const b = $('tImport'); b.disabled = true; b.textContent = 'Загружаем…';
-      try { const r = await importFile(); if (r) { importNote = r; location.hash = `#/admin/tests/edit/${r.id}`; return; } } catch (e) { err(e); }
+      try { const r = await importFile(); if (r) { importNote = r; location.hash = `${MANAGE()}/edit/${r.id}`; return; } } catch (e) { err(e); }
       b.disabled = false; b.textContent = 'Загрузить тест (Excel или Word)';
     });
     box.querySelectorAll('[data-xls]').forEach((b) => b.addEventListener('click', () => R.download(`/api/admin/tests/${b.dataset.xls}/export`).catch(err)));
@@ -344,7 +359,7 @@
       const shown = t.questions.map((x, i) => [x, i]).filter(([x]) => !q || `${x.text} ${x.topic} ${x.options.join(' ')}`.toLowerCase().includes(q));
       const bad = t.questions.filter((x) => !x.correct.length).length;
       box.innerHTML = `${note ? noteHtml(note) : ''}
-        <div class="editor-bar"><a class="btn btn--ghost" href="#/admin/tests">← Все тесты</a><span class="editor-bar__title">${esc(t.title || 'Новый тест')}</span>
+        <div class="editor-bar"><a class="btn btn--ghost" href="${MANAGE()}">← Все тесты</a><span class="editor-bar__title">${esc(t.title || 'Новый тест')}</span>
           <span class="muted small" id="eState">${dirty ? 'есть несохранённые изменения' : id ? 'сохранено' : ''}</span>
           <button type="button" class="btn btn--primary" id="eSave">Сохранить</button></div>
         <p class="error" id="eErr"></p>
@@ -420,16 +435,18 @@
       const del = $('eDel');
       if (del) del.addEventListener('click', async () => {
         if (!confirmDel) { confirmDel = true; return draw(true); }
-        try { await api(`/api/admin/tests/${id}`, { method: 'DELETE' }); dirty = false; location.hash = '#/admin/tests'; } catch (e) { $('eErr').textContent = e.message; }
+        try { await api(`/api/admin/tests/${id}`, { method: 'DELETE' }); dirty = false; location.hash = MANAGE(); } catch (e) { $('eErr').textContent = e.message; }
       });
     }
     async function saveTest() {
       const b = $('eSave'); b.disabled = true; b.textContent = 'Сохраняем…'; $('eErr').textContent = '';
       try {
-        const body = { ...t, questions: t.questions.map((q) => ({ ...q, options: q.options.filter((o) => String(o).trim()) })) };
+        // совсем пустые вопросы (только что добавленные) не сохраняем
+        const body = { ...t, questions: t.questions.filter((q) => String(q.text).trim() || q.options.some((o) => String(o).trim())).map((q) => ({ ...q, options: q.options.filter((o) => String(o).trim()) })) };
+        if (!body.questions.length) throw new Error('Добавь хотя бы один вопрос с текстом и вариантами ответа.');
         const r = await api(id ? `/api/admin/tests/${id}` : '/api/admin/tests', { method: id ? 'PUT' : 'POST', body });
         dirty = false;
-        if (!id) { location.hash = `#/admin/tests/edit/${r.id}`; return; }
+        if (!id) { location.hash = `${MANAGE()}/edit/${r.id}`; return; }
         t = await api(`/api/admin/tests/${id}`);
         draw(true);
         const s = $('eState'); if (s) { s.textContent = 'сохранено ✓'; s.classList.add('is-saved'); }
@@ -518,7 +535,7 @@
   }
 
   window.RazvitiePages = {
-    'tests/dash': dashboard, 'tests/list': list, 'tests/mine': history,
+    'tests/dash': dashboard, 'tests/list': list, 'tests/mine': history, 'tests/manage': adminTests, 'tests/results': adminResults,
     'admin/tests': adminTests, 'admin/results': adminResults, 'admin/positions': adminPositions,
   };
 })();
