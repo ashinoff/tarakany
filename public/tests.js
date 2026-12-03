@@ -127,23 +127,10 @@
         <div class="tcard__foot"><span class="muted small">${t.attempts ? `${plural(t.attempts, 'попытка', 'попытки', 'попыток')}${t.lastAt ? ` · ${fmtDate(t.lastAt)}` : ''}` : 'ещё не проходил'}</span>
           <a class="btn btn--primary" href="#/tests/list/run/${t.id}">${t.openAttempt ? 'Продолжить' : t.attempts ? 'Пройти ещё раз' : 'Начать'}</a></div></article>`;
     const mine = d.tests.filter((t) => t.assigned), other = d.tests.filter((t) => !t.assigned);
-    const me = R.me();
-    box.innerHTML = (me && me.isAdmin ? `<section class="block tblock tblock--admin"><h2 class="block__title">Для администратора</h2>
-        <p>Создай тест вручную или загрузи готовый: Excel по шаблону или Word (вопросы «1. …», варианты, «Правильный ответ: …»). После загрузки тест открывается в редакторе — там правятся вопросы и ответы, назначаются должности и включается публикация.</p>
-        <div class="toolbar toolbar--flat"><a class="btn btn--primary" href="#/tests/manage/edit/new">Создать тест</a><button type="button" class="btn btn--ghost" id="aImport">Загрузить тест</button>
-          <button type="button" class="btn btn--ghost" id="aTemplate">Скачать шаблон Excel</button><a class="btn btn--ghost" href="#/tests/manage">Все тесты и черновики</a><span class="error" id="aErr"></span></div></section>` : '') + (!d.tests.length ? '<section class="block tblock tblock--2"><h2 class="block__title">Тестов пока нет</h2><p>Администратор ещё не опубликовал ни одного теста.</p></section>' : '')
+    box.innerHTML = (!d.tests.length ? '<section class="block tblock tblock--2"><h2 class="block__title">Тестов пока нет</h2><p>Администратор ещё не опубликовал ни одного теста.</p></section>' : '')
       + (!d.position && d.tests.length ? '<p class="note">Должность пока не назначена — назначенные тесты появятся, когда администратор её укажет. Проходить можно любые тесты.</p>' : '')
       + (mine.length ? `<h2 class="sect">Назначены вам${d.position ? ` — ${esc(d.position.name)}` : ''}</h2><div class="tcards">${mine.map(card).join('')}</div>` : '')
       + (other.length ? `<h2 class="sect">${mine.length ? 'Другие тесты' : 'Все тесты'}</h2><div class="tcards">${other.map(card).join('')}</div>` : '');
-    if (me && me.isAdmin) {
-      const err = (e) => { $('aErr').textContent = e.message; };
-      $('aTemplate').addEventListener('click', () => R.download('/api/admin/tests-template').catch(err));
-      $('aImport').addEventListener('click', async () => {
-        const b = $('aImport'); b.disabled = true; b.textContent = 'Загружаем…';
-        try { const r = await importFile(); if (r) { importNote = r; location.hash = `#/tests/manage/edit/${r.id}`; return; } } catch (e) { err(e); }
-        b.disabled = false; b.textContent = 'Загрузить тест';
-      });
-    }
   }
 
   // ---------- Прохождение ----------

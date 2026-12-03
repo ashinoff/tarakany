@@ -211,6 +211,3 @@ textarea.input { height: auto; padding: 10px 14px; line-height: 1.45; resize: ve
 .inline-form .input { flex: 1; min-width: 220px; }
 .content .stats + .tblock { margin-top: 0; }
 
-/* Админу в «Тестировании» */
-.tblock--admin { background: #fff4d6; } .tblock--admin > .block__title { background: #17181d; }
-.toolbar--flat { margin-bottom: 0; }
