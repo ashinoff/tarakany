@@ -10,7 +10,7 @@
 (function () {
   'use strict';
 
-  const PLATFORM_ORIGINS = ['https://sue-system-2-ashinoff.waw0.amvera.tech', 'http://localhost:5173'];
+  const PLATFORM_ORIGINS = ['https://sue-system-2-ashinoff.waw0.amvera.dev', 'http://localhost:5173'];
   const embedded = window.self !== window.top;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

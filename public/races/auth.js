@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const PLATFORM_ORIGINS = ['https://sue-system-2-ashinoff.waw0.amvera.tech', 'http://localhost:5173', location.origin];
+  const PLATFORM_ORIGINS = ['https://sue-system-2-ashinoff.waw0.amvera.dev', 'http://localhost:5173', location.origin];
   const embedded = window.self !== window.top;
   // Внутри оболочки «Развитие» (тот же сайт) её шапка уже есть — свою большую не показываем
   try { if (embedded && window.parent.location.origin === location.origin) document.documentElement.classList.add('in-shell'); } catch { /* чужой родитель */ }
